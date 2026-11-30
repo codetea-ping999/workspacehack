@@ -63,6 +63,8 @@ For output you intend to share, use `ws dash --anonymize-private`: private repos
 pip install -e ".[test]" && pytest -q
 ```
 
+The **Python CI pilot** runs the same test suite on Python 3.10 and 3.13 when a pull request changes either test workflow or the pilot caller. Once the pilot is on the default branch, it can also be run from the Actions tab. The reusable workflow accepts a Python version and expects the package to declare a `test` extra with pytest.
+
 The dashboard talks to the GitHub REST API (`gh api`), not GraphQL.
 
 ## License
