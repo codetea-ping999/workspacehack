@@ -64,3 +64,7 @@ pip install -e ".[test]" && pytest -q
 ```
 
 The dashboard talks to the GitHub REST API (`gh api`), not GraphQL.
+
+## License
+
+[MIT](LICENSE)
