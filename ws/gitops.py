@@ -16,15 +16,16 @@ class RepoState:
     cloned: bool
     branch: str = ""
     dirty: int = 0
-    ahead: int = 0
-    behind: int = 0
+    ahead: int | None = None
+    behind: int | None = None
     has_upstream: bool = False
     error: str = ""
 
 
-def parse_status(porcelain_v2: str) -> tuple[str, int, int, int, bool]:
+def parse_status(porcelain_v2: str) -> tuple[str, int, int | None, int | None, bool]:
     """Parse `git status --porcelain=v2 --branch` -> (branch, dirty, ahead, behind, has_upstream)."""
-    branch, ahead, behind, dirty, upstream = "", 0, 0, 0, False
+    branch, dirty, upstream = "", 0, False
+    ahead = behind = None
     for line in porcelain_v2.splitlines():
         if line.startswith("# branch.head "):
             branch = line.split(" ", 2)[2]
@@ -32,7 +33,8 @@ def parse_status(porcelain_v2: str) -> tuple[str, int, int, int, bool]:
             upstream = True
         elif line.startswith("# branch.ab "):
             _, _, a, b = line.split()
-            ahead, behind = int(a.lstrip("+")), abs(int(b))
+            if a != "+?" and b != "-?":
+                ahead, behind = int(a.lstrip("+")), abs(int(b))
         elif line and not line.startswith("#"):
             dirty += 1
     return branch, dirty, ahead, behind, upstream
@@ -70,7 +72,7 @@ def state(repo: Repo) -> RepoState:
     try:
         out = shell.run(["git", "status", "--porcelain=v2", "--branch"], cwd=repo.path).stdout
     except shell.CommandError as e:
-        return RepoState(repo, cloned=True, error=e.stderr.strip())
+        return RepoState(repo, cloned=True, error=e.stderr.strip() or "git status failed")
     branch, dirty, ahead, behind, upstream = parse_status(out)
     return RepoState(repo, True, branch, dirty, ahead, behind, upstream)
 
