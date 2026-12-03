@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -104,19 +105,49 @@ def cmd_status(args) -> int:
             if err:
                 fetch_errors[repo.name] = err
     states = _pmap(gitops.state, repos, args.jobs)
+    failed = bool(fetch_errors) or any(s.error for s in states)
+    if args.json:
+        print(json.dumps({
+            "fetch_requested": args.fetch,
+            "repositories": [
+                {
+                    "repo": s.repo.name,
+                    "cloned": s.cloned,
+                    "branch": s.branch or None,
+                    "dirty": s.dirty if s.cloned and not s.error else None,
+                    "has_upstream": s.has_upstream if s.cloned and not s.error else None,
+                    "ahead": s.ahead,
+                    "behind": s.behind,
+                    "error": s.error or None,
+                    "fetch_error": fetch_errors.get(s.repo.name),
+                }
+                for s in states
+            ],
+        }, ensure_ascii=False, indent=2))
+        return int(failed)
+
     rows = []
     for s in states:
+        fetch_error = fetch_errors.get(s.repo.name)
+        notes = [f"fetch failed: {fetch_error}"] if fetch_error else []
         if not s.cloned:
-            rows.append((s.repo.name, "-", "not cloned", "", ""))
+            rows.append((s.repo.name, "-", "not cloned", "", "; ".join(notes)))
         elif s.error:
-            rows.append((s.repo.name, "?", "error", "", s.error))
+            rows.append((s.repo.name, "?", "error", "", "; ".join([s.error, *notes])))
         else:
-            sync = f"↑{s.ahead} ↓{s.behind}" if s.has_upstream else "no upstream"
-            rows.append((s.repo.name, s.branch, "dirty" if s.dirty else "clean", sync, f"{s.dirty} changed" if s.dirty else fetch_errors.get(s.repo.name, "")))
+            if s.ahead is not None and s.behind is not None:
+                sync = f"↑{s.ahead} ↓{s.behind}"
+                if fetch_error:
+                    sync += " (cached)"
+            else:
+                sync = "upstream unavailable" if s.has_upstream else "no upstream"
+            if s.dirty:
+                notes.insert(0, f"{s.dirty} changed")
+            rows.append((s.repo.name, s.branch, "dirty" if s.dirty else "clean", sync, "; ".join(notes)))
     print(_table(rows, ["repo", "branch", "tree", "sync", "note"]))
     if not args.fetch:
         print("\nahead/behind uses the last fetch; run `ws status --fetch` for current numbers.")
-    return 0
+    return int(failed)
 
 
 def cmd_run(args) -> int:
@@ -182,6 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
         s = sub.add_parser(name, parents=[common], help=help_)
         if name == "status":
             s.add_argument("--fetch", action="store_true", help="git fetch each repo first")
+            s.add_argument("--json", action="store_true", help="emit machine-readable status")
         s.set_defaults(fn=fn)
 
     s = sub.add_parser("run", parents=[common], help="run a command in every cloned repo")
