@@ -1,4 +1,6 @@
+import os
 import subprocess
+import sys
 
 import pytest
 
@@ -8,8 +10,8 @@ from ws.config import Repo
 
 def git(cwd, *args):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
-                   env={"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-                        "GIT_COMMITTER_EMAIL": "t@t", "PATH": "/usr/bin:/bin:/usr/local/bin"})
+                   env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
 
 
 def make_pair(tmp_path):
@@ -76,6 +78,12 @@ def test_remote_name_variants():
     assert f("git@github.com:owner/repo.git") == "owner/repo"
     assert f("ssh://git@github.com/owner/repo") == "owner/repo"
     assert f("https://github.com/owner/repo/") == "owner/repo"
+    assert f("ssh://git@ssh.github.com:443/owner/repo.git") == "owner/repo"
+    assert f("https://github.com:443/owner/repo") == "owner/repo"
+    assert f("git@github.com:123/repo.git") == "123/repo"
+    assert f("https://x-access-token:tok@github.com/owner/repo.git") == "owner/repo"
+    assert f("https://evilgithub.com/owner/repo.git") is None
+    assert f("https://github.com.evil.com/owner/repo.git") is None
     assert f("https://gitlab.com/owner/repo.git") is None
     assert f("/some/local/path") is None
 
@@ -114,3 +122,36 @@ def test_fetch_updates_behind(tmp_path):
     assert gitops.state(repo).behind == 0
     assert gitops.fetch(repo) == ""
     assert gitops.state(repo).behind == 1
+
+
+def test_run_in_decodes_utf8_output(tmp_path):
+    _, work = make_pair(tmp_path)
+    code, out = gitops.run_in(
+        Repo("o/work", work),
+        [sys.executable, "-c",
+         "import sys; sys.stdout.buffer.write('\\u65e5\\u672c\\u8a9e \\U0001f512 \\u2014 ok'.encode('utf-8'))"],
+    )  # escapes keep argv ASCII, so this passes under any locale
+    assert code == 0 and out == "\u65e5\u672c\u8a9e \U0001f512 \u2014 ok"
+
+
+def test_run_in_resolves_tools_via_path_not_repo_dir(tmp_path, monkeypatch):
+    _, work = make_pair(tmp_path)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+
+    def make_tool(directory, name, text):
+        if sys.platform == "win32":
+            (directory / f"{name}.cmd").write_text(f"@echo off\r\necho {text}\r\n")
+        else:
+            (directory / name).write_text(f"#!/bin/sh\necho {text}\n")
+            (directory / name).chmod(0o755)
+
+    make_tool(tools, "mytool", "from-path-tool")
+    make_tool(tools, "shadow", "from-path-tool")
+    make_tool(work, "shadow", "from-repo")
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    repo = Repo("o/work", work)
+    code, out = gitops.run_in(repo, ["mytool"])
+    assert code == 0 and "from-path-tool" in out
+    code, out = gitops.run_in(repo, ["shadow"])  # a same-named file in the repo must not win
+    assert code == 0 and "from-path-tool" in out and "from-repo" not in out

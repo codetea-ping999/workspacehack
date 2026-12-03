@@ -15,7 +15,10 @@ class CommandError(Exception):
 
 
 def run(cmd: Sequence[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess:
-    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    # Explicit UTF-8: the Windows default (cp932 etc.) cannot decode git/gh output.
+    proc = subprocess.run(
+        cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
     if check and proc.returncode != 0:
         raise CommandError(cmd, proc.returncode, proc.stderr)
     return proc

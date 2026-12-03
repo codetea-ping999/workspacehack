@@ -20,6 +20,10 @@ ws status
 ws dash -o reports/dashboard.md
 ```
 
+### Windows
+
+Works in PowerShell, `cmd.exe` and Git Bash (Python 3.10+, Git for Windows, `gh`). Run without installing via `.\ws.cmd status` (uses `py -3`), or `pip install -e .` for a `ws.exe`. Output and files are always UTF-8. `ws run` resolves tools through `PATH`/`PATHEXT`, so `.cmd` tools such as `npm` work; `cmd.exe` built-ins need `ws run -- cmd /c echo hello`.
+
 ## Commands
 
 All commands except `init` accept `-c repos.toml`, `-t TAG`, `-r REPO` (repeatable) and `-j JOBS`.

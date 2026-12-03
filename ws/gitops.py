@@ -1,7 +1,9 @@
 """Local git operations across the cloned workspace."""
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from typing import Sequence
@@ -38,7 +40,11 @@ def parse_status(porcelain_v2: str) -> tuple[str, int, int, int, bool]:
     return branch, dirty, ahead, behind, upstream
 
 
-_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", re.IGNORECASE)
+# github.com or ssh.github.com (SSH over port 443), as https, ssh:// or scp-style URL.
+# The host must be exactly that: "evilgithub.com" must not pass for github.com.
+_REMOTE_RE = re.compile(
+    r"(?:^|[/@])(?:ssh\.)?github\.com(?::\d+)?[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", re.IGNORECASE
+)
 
 
 def remote_name(url: str) -> str | None:
@@ -125,8 +131,17 @@ def run_in(repo: Repo, cmd: Sequence[str]) -> tuple[int, str]:
     bad = origin_error(repo)
     if bad:
         return 126, f"refusing to run: {bad}"
+    exe = cmd[0]
+    if not os.path.dirname(exe):
+        # Resolve through PATH/PATHEXT so Windows .cmd/.bat tools (npm, pnpm, gradlew...) work
+        # while still using shell=False. The repo directory is deliberately NOT searched, so a
+        # cloned repo cannot shadow a command with its own executable.
+        exe = shutil.which(exe) or exe
     try:
-        proc = subprocess.run(list(cmd), cwd=repo.path, capture_output=True, text=True)
+        proc = subprocess.run(
+            [exe, *cmd[1:]], cwd=repo.path, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
     except FileNotFoundError:
         return 127, f"command not found: {cmd[0]}"
-    return proc.returncode, (proc.stdout + proc.stderr).rstrip()
+    return proc.returncode, ((proc.stdout or "") + (proc.stderr or "")).rstrip()
