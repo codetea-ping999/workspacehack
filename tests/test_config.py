@@ -80,7 +80,7 @@ def test_relative_explicit_path_is_relative_to_config(tmp_path):
 def test_render_roundtrips_awkward_roots(tmp_path, root):
     f = tmp_path / "repos.toml"
     f.write_text(config.render(root, [("o/a", ["t\\x"])]), encoding="utf-8")
-    import tomllib
+    from ws.config import tomllib  # tomli on 3.10
     data = tomllib.loads(f.read_text(encoding="utf-8"))
     assert data["root"] == root and data["repo"][0]["tags"] == ["t\\x"]
 

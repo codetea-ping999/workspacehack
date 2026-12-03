@@ -127,7 +127,7 @@ def test_init_writes_windows_root_as_valid_toml(tmp_path, monkeypatch):
                         [{"full_name": "me/keep", "archived": False, "fork": False}])
     out = tmp_path / "repos.toml"
     assert cli.main(["init", "--root", "C:\\Users\\me\\work space", "-o", str(out)]) == 0
-    import tomllib
+    from ws.config import tomllib  # tomli on 3.10
     data = tomllib.loads(out.read_text(encoding="utf-8"))  # raises on unescaped backslashes
     assert data["root"] == "C:\\Users\\me\\work space"
     assert [r["name"] for r in data["repo"]] == ["me/keep"]
