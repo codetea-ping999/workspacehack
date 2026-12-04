@@ -61,6 +61,10 @@ All commands except `init` accept `-c repos.toml`, `-t TAG`, `-r REPO` (repeatab
 
 For output you intend to share, use `ws dash --anonymize-private`: private repos are collapsed into one aggregate row (no names, links, titles or per-repo counts; they still count toward the totals). `--hide-private-titles` is the weaker option: it hides only titles and still shows private repo names, links and counts.
 
+## Real-machine verification
+
+`python scripts/verify_real_machine.py --owner <your-login>` exercises `ws` against your real account and a throw-away sandbox (Windows, macOS or Linux) and prints PASS / FAIL / SKIP / HUMAN per check; it exits 1 on any FAIL. It only reads from your repositories. See Issue #5 for the per-OS procedure and pass criteria.
+
 ## Development
 
 ```sh
