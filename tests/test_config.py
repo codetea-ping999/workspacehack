@@ -37,7 +37,7 @@ def test_select_by_tag_and_name(tmp_path):
 def test_render_roundtrip(tmp_path):
     text = config.render(str(tmp_path), [("o/a", ["t"]), ("o/b", [])])
     f = tmp_path / "repos.toml"
-    f.write_text(text)
+    f.write_text(text, encoding="utf-8")
     cfg = config.load(f)
     assert [(r.name, r.tags) for r in cfg.repos] == [("o/a", ["t"]), ("o/b", [])]
 
@@ -74,3 +74,19 @@ def test_relative_explicit_path_is_relative_to_config(tmp_path):
     cfg = config.parse({"root": "ws", "repo": [{"name": "o/a", "path": "sub/a"}, {"name": "o/b"}]}, base=tmp_path)
     assert cfg.repos[0].path == tmp_path / "sub" / "a"
     assert cfg.repos[1].path == tmp_path / "ws" / "o" / "b"
+
+
+@pytest.mark.parametrize("root", ["C:\\Users\\me\\work", 'quo"te', "tab\there", "日本語/🔒/dir", "plain/posix"])
+def test_render_roundtrips_awkward_roots(tmp_path, root):
+    f = tmp_path / "repos.toml"
+    f.write_text(config.render(root, [("o/a", ["t\\x"])]), encoding="utf-8")
+    from ws.config import tomllib  # tomli on 3.10
+    data = tomllib.loads(f.read_text(encoding="utf-8"))
+    assert data["root"] == root and data["repo"][0]["tags"] == ["t\\x"]
+
+
+def test_invalid_toml_raises_config_error(tmp_path):
+    f = tmp_path / "repos.toml"
+    f.write_text('root = "C:\\Users"\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="invalid TOML"):
+        config.load(f)

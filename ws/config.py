@@ -1,6 +1,7 @@
 """Load repos.toml: the list of repositories this workspace manages."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -112,8 +113,17 @@ def load(path: str | os.PathLike = DEFAULT_CONFIG) -> Config:
         )
     if tomllib is None:
         raise ConfigError("Python 3.11+ is required to read TOML (or `pip install tomli`).")
-    with p.open("rb") as f:
-        return parse(tomllib.load(f), base=p.resolve().parent)
+    try:
+        with p.open("rb") as f:  # binary: tomllib always decodes TOML as UTF-8
+            raw = tomllib.load(f)
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{p}: invalid TOML: {e}") from e
+    return parse(raw, base=p.resolve().parent)
+
+
+def _q(value: str) -> str:
+    """Quote a value as a TOML basic string (escapes backslashes, e.g. Windows paths)."""
+    return json.dumps(str(value), ensure_ascii=False)  # JSON string escapes are valid TOML
 
 
 def render(root: str, repos: list[tuple[str, list[str]]]) -> str:
@@ -121,13 +131,13 @@ def render(root: str, repos: list[tuple[str, list[str]]]) -> str:
     lines = [
         "# repos.toml - repositories managed by workspacehack (`ws`).",
         "# Keep this file out of public repos if it lists private repositories.",
-        f'root = "{root}"',
+        f"root = {_q(root)}",
         "",
     ]
     for name, tags in repos:
         lines.append("[[repo]]")
-        lines.append(f'name = "{name}"')
+        lines.append(f"name = {_q(name)}")
         if tags:
-            lines.append("tags = [" + ", ".join(f'"{t}"' for t in tags) + "]")
+            lines.append("tags = [" + ", ".join(_q(t) for t in tags) + "]")
         lines.append("")
     return "\n".join(lines)

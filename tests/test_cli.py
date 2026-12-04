@@ -5,7 +5,11 @@ from ws import cli, dash, gitops, shell
 
 def write_cfg(tmp_path, body=""):
     f = tmp_path / "repos.toml"
-    f.write_text(f'root = "{tmp_path / "ws"}"\n[[repo]]\nname = "o/a"\ntags = ["x"]\n[[repo]]\nname = "o/b"\n{body}')
+    # as_posix(): a raw Windows path would put unescaped backslashes into a TOML string
+    f.write_text(
+        f'root = "{(tmp_path / "ws").as_posix()}"\n[[repo]]\nname = "o/a"\ntags = ["x"]\n[[repo]]\nname = "o/b"\n{body}',
+        encoding="utf-8",
+    )
     return str(f)
 
 
@@ -107,3 +111,30 @@ def test_status_fetch_flag(tmp_path, monkeypatch, capsys):
     fetched.clear()
     cli.main(["status", "-c", cfg])
     assert fetched == [] and "ws status --fetch" in capsys.readouterr().out
+
+
+def test_dash_file_output_is_utf8(tmp_path, monkeypatch):
+    rep = dash.RepoReport("o/a", private=True, main_ci="✅")
+    monkeypatch.setattr(dash, "fetch", lambda name, pr_ci=True: rep)
+    out = tmp_path / "d.md"
+    assert cli.main(["dash", "-c", write_cfg(tmp_path), "-o", str(out)]) == 0
+    text = out.read_bytes().decode("utf-8")  # must be UTF-8 whatever the locale codec is
+    assert "✅" in text and "🔒" in text
+
+
+def test_init_writes_windows_root_as_valid_toml(tmp_path, monkeypatch):
+    monkeypatch.setattr(shell, "gh_api", lambda path, paginate=False: {"login": "me"} if path == "user" else
+                        [{"full_name": "me/keep", "archived": False, "fork": False}])
+    out = tmp_path / "repos.toml"
+    assert cli.main(["init", "--root", "C:\\Users\\me\\work space", "-o", str(out)]) == 0
+    from ws.config import tomllib  # tomli on 3.10
+    data = tomllib.loads(out.read_text(encoding="utf-8"))  # raises on unescaped backslashes
+    assert data["root"] == "C:\\Users\\me\\work space"
+    assert [r["name"] for r in data["repo"]] == ["me/keep"]
+
+
+def test_invalid_toml_is_a_clean_error(tmp_path, capsys):
+    bad = tmp_path / "repos.toml"
+    bad.write_text('root = "C:\\Users\\x"\n', encoding="utf-8")  # raw backslashes: invalid TOML
+    assert cli.main(["list", "-c", str(bad)]) == 2
+    assert "invalid TOML" in capsys.readouterr().err
