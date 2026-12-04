@@ -318,3 +318,23 @@ def test_windows_cmd_tool_runs_and_injection_is_blocked(tmp_path, monkeypatch):
     assert code == 0 and "ARG=hello world" in out
     code, out = gitops.run_in(repo, ["mytool", f"x&echo y>{marker}"])
     assert code == 126 and not marker.exists()
+
+
+def test_shell_run_reports_missing_command_instead_of_falling_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))  # nothing runnable on PATH
+    with pytest.raises(shell.CommandError) as e:
+        shell.run(["git", "--version"])
+    assert e.value.code == 127 and "command not found: git" in e.value.stderr
+
+
+def test_shell_run_uses_the_resolved_absolute_path(tmp_path, monkeypatch):
+    seen = []
+    real_run = subprocess.run
+
+    def spy(argv, *a, **k):
+        seen.append(argv[0])
+        return real_run(argv, *a, **k)
+
+    monkeypatch.setattr(shell.subprocess, "run", spy)
+    shell.run(["git", "--version"])
+    assert os.path.isabs(seen[0])

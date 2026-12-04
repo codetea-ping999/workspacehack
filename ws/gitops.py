@@ -9,6 +9,7 @@ from typing import Sequence
 from urllib.parse import urlsplit
 
 from . import config, shell
+from .shell import resolve_command  # noqa: F401  (re-exported; used by run_in)
 from .config import Repo
 
 
@@ -157,31 +158,6 @@ def fetch(repo: Repo) -> str:
         return ""
     proc = shell.run(["git", "fetch", "--quiet", "--prune"], cwd=repo.path, check=False)
     return "" if proc.returncode == 0 else (proc.stderr.strip().splitlines() or ["fetch failed"])[-1]
-
-
-def resolve_command(name: str, search_path: str | None = None, pathext: str | None = None) -> str | None:
-    """Absolute path of `name` found on PATH, or None. There is deliberately no fallback.
-
-    Only absolute PATH entries are searched: never the current directory, never the repository,
-    never a relative entry such as "." (a cloned repo must not be able to shadow a command).
-    On Windows each PATHEXT extension is tried, which is what makes `npm` find `npm.cmd`.
-    """
-    if search_path is None:
-        search_path = os.environ.get("PATH", "")
-    if pathext is None:
-        pathext = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD") if os.name == "nt" else ""
-    exts = [e for e in pathext.split(";") if e]
-    for directory in search_path.split(os.pathsep):
-        if not directory or not os.path.isabs(directory):
-            continue
-        base = os.path.join(directory, name)
-        has_ext = os.path.splitext(name)[1].upper() in {e.upper() for e in exts}
-        candidates = [base] if (has_ext or not exts) else []
-        candidates += [base + e for e in exts]
-        for cand in candidates:
-            if os.path.isfile(cand) and os.access(cand, os.X_OK):
-                return cand
-    return None
 
 
 # Characters cmd.exe interprets even inside a quoted argument (& | < > ^ %VAR% !VAR! and quotes
