@@ -72,20 +72,71 @@ def test_run_in(tmp_path):
     assert gitops.run_in(Repo("o/work", work), ["definitely-not-a-cmd"])[0] == 127
 
 
-def test_remote_name_variants():
-    f = gitops.remote_name
-    assert f("https://github.com/Owner/Repo.git\n") == "Owner/Repo"
-    assert f("git@github.com:owner/repo.git") == "owner/repo"
-    assert f("ssh://git@github.com/owner/repo") == "owner/repo"
-    assert f("https://github.com/owner/repo/") == "owner/repo"
-    assert f("ssh://git@ssh.github.com:443/owner/repo.git") == "owner/repo"
-    assert f("https://github.com:443/owner/repo") == "owner/repo"
-    assert f("git@github.com:123/repo.git") == "123/repo"
-    assert f("https://x-access-token:tok@github.com/owner/repo.git") == "owner/repo"
-    assert f("https://evilgithub.com/owner/repo.git") is None
-    assert f("https://github.com.evil.com/owner/repo.git") is None
-    assert f("https://gitlab.com/owner/repo.git") is None
-    assert f("/some/local/path") is None
+@pytest.mark.parametrize("url,expected", [
+    ("https://github.com/Owner/Repo.git\n", "Owner/Repo"),
+    ("https://github.com/owner/repo", "owner/repo"),
+    ("https://github.com/owner/repo/", "owner/repo"),
+    ("https://GitHub.com/owner/repo.git", "owner/repo"),
+    ("https://github.com:443/owner/repo", "owner/repo"),
+    ("https://x-access-token:tok@github.com/owner/repo.git", "owner/repo"),
+    ("git@github.com:owner/repo.git", "owner/repo"),
+    ("github.com:owner/repo", "owner/repo"),
+    ("git@github.com:123/repo.git", "123/repo"),
+    ("ssh://git@github.com/owner/repo.git", "owner/repo"),
+    ("ssh://git@github.com:22/owner/repo.git", "owner/repo"),
+    ("ssh://git@ssh.github.com:443/owner/repo.git", "owner/repo"),
+    ("ssh://git@ssh.github.com/owner/repo.git", "owner/repo"),
+])
+def test_remote_name_accepts_github(url, expected):
+    assert gitops.remote_name(url) == expected
+
+
+@pytest.mark.parametrize("url", [
+    "",
+    "/some/local/path",
+    "C:\\Users\\me\\repo",
+    "https://gitlab.com/owner/repo.git",
+    # look-alike hosts
+    "https://evilgithub.com/owner/repo.git",
+    "https://github.com.evil.com/owner/repo.git",
+    "https://notgithub.com/owner/repo",
+    "https://github.com./owner/repo",
+    "https://gíthub.com/owner/repo",
+    "https://www.github.com/owner/repo",
+    # github.com only in the path / user-info / query / fragment
+    "https://evil.example/github.com/owner/repo.git",
+    "https://evil.example/x@github.com/owner/repo",
+    "https://github.com@evil.example/owner/repo",
+    "https://github.com:pw@evil.example/owner/repo",
+    "https://evil.example/owner/repo?u=github.com/a/b",
+    "https://evil.example/owner/repo#github.com/a/b",
+    "https://github.com/owner/repo?x=1",
+    "https://github.com/owner/repo#frag",
+    # wrong scheme / port for the host
+    "http://github.com/owner/repo",
+    "git://github.com/owner/repo",
+    "https://github.com:8443/owner/repo",
+    "ssh://git@github.com:2222/owner/repo.git",
+    "https://ssh.github.com/owner/repo",
+    "ssh://git@ssh.github.com:22/owner/repo.git",
+    "https://github.com:notaport/owner/repo",
+    # wrong path shape / invalid names
+    "https://github.com/owner",
+    "https://github.com/owner/repo/extra",
+    "https://github.com/owner/repo/extra/owner/repo",
+    "https://github.com//repo",
+    "https://github.com/../repo",
+    "https://github.com/owner/..",
+    "https://github.com/ow%6Eer/repo",
+    "https://github.com/owner/re po",
+    "https://github.com\\@evil.example/owner/repo",
+    "git@github.com:owner/repo/extra",
+    "git@github.com:owner/repo\nextra",
+    "evil@host:github.com:owner/repo",
+    "git@evilgithub.com:owner/repo.git",
+])
+def test_remote_name_rejects_everything_else(url):
+    assert gitops.remote_name(url) is None
 
 
 def test_origin_mismatch_is_refused(tmp_path):
@@ -155,3 +206,115 @@ def test_run_in_resolves_tools_via_path_not_repo_dir(tmp_path, monkeypatch):
     assert code == 0 and "from-path-tool" in out
     code, out = gitops.run_in(repo, ["shadow"])  # a same-named file in the repo must not win
     assert code == 0 and "from-path-tool" in out and "from-repo" not in out
+
+
+# ---- command resolution: no fallback, PATH only ------------------------------------------
+
+def _tool(directory, name, body="echo hi"):
+    directory.mkdir(parents=True, exist_ok=True)
+    f = directory / name
+    f.write_text(f"#!/bin/sh\n{body}\n")
+    f.chmod(0o755)
+    return f
+
+
+def test_resolve_command_finds_on_path_and_skips_non_absolute_entries(tmp_path, monkeypatch):
+    real = _tool(tmp_path / "bin", "mytool")
+    monkeypatch.chdir(tmp_path)
+    _tool(tmp_path, "cwdtool")  # present in the current directory, but not on PATH
+    search = os.pathsep.join(["", ".", "relative/dir", str(tmp_path / "bin")])
+    assert gitops.resolve_command("mytool", search) == str(real)
+    assert gitops.resolve_command("cwdtool", search) is None  # "." and "" are never searched
+    assert gitops.resolve_command("missing", search) is None
+
+
+# lower-case so the test also works on case-sensitive file systems (Windows ignores case)
+EXTS = ".com;.exe;.bat;.cmd"
+
+
+def test_resolve_command_honours_pathext(tmp_path):
+    d = tmp_path / "bin"
+    d.mkdir()
+    (d / "npm.cmd").write_text("x")
+    (d / "npm").write_text("x")  # extension-less shell script: not runnable by CreateProcess
+    (d / "tool.exe").write_text("x")
+    for f in d.iterdir():
+        f.chmod(0o755)
+    assert gitops.resolve_command("npm", str(d), EXTS) == str(d / "npm.cmd")
+    assert gitops.resolve_command("tool", str(d), EXTS) == str(d / "tool.exe")
+    assert gitops.resolve_command("tool.exe", str(d), EXTS) == str(d / "tool.exe")
+    assert gitops.resolve_command("nothing", str(d), EXTS) is None
+    # without PATHEXT (POSIX) the exact name is used
+    assert gitops.resolve_command("npm", str(d), "") == str(d / "npm")
+
+
+def test_run_in_has_no_fallback_when_path_resolution_fails(tmp_path, monkeypatch):
+    _, work = make_pair(tmp_path)
+    _tool(work, "localtool")  # exists in the repo (the process cwd and the child's cwd) only
+    monkeypatch.chdir(work)
+    real_run, launched = subprocess.run, []
+
+    def spy(argv, *a, **k):
+        launched.append(argv[0])
+        return real_run(argv, *a, **k)
+
+    monkeypatch.setattr(gitops.subprocess, "run", spy)
+    code, out = gitops.run_in(Repo("o/work", work), ["localtool"])
+    assert (code, out) == (127, "command not found: localtool")
+    assert "localtool" not in launched  # the bare name was never handed to the OS
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a shell script")
+def test_run_in_explicit_relative_path_still_runs_in_repo(tmp_path):
+    _, work = make_pair(tmp_path)
+    _tool(work, "script", "echo explicit")
+    code, out = gitops.run_in(Repo("o/work", work), ["./script"])
+    assert (code, out) == (0, "explicit")
+
+
+# ---- .cmd/.bat argument safety (BatBadBut) ------------------------------------------------
+
+@pytest.mark.parametrize("arg", ["a&b", "a|b", "a<b", "a>b", "a^b", "%PATH%", "!x!", 'a"b', "a\nb", "a\rb", "x&calc"])
+def test_batch_file_rejects_cmd_metacharacters(arg):
+    for exe in ("C:\\bin\\npm.cmd", "/x/tool.BAT", "mytool.Cmd"):
+        problem = gitops.batch_file_problem(exe, ["ok", arg])
+        assert problem and "cmd.exe would interpret" in problem
+
+
+@pytest.mark.parametrize("arg", ["test", "--flag=value", "path/with spaces/file.txt", "C:\\Users\\me", "日本語", "a,b;c", "(x)", "a=b", "100", "it's"])
+def test_batch_file_allows_ordinary_arguments(arg):
+    assert gitops.batch_file_problem("npm.cmd", [arg]) is None
+
+
+def test_other_executables_are_not_restricted():
+    assert gitops.batch_file_problem("git.exe", ["a&b", "%x%"]) is None
+    assert gitops.batch_file_problem("/usr/bin/git", ["a&b"]) is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a shell script; see the Windows test below")
+def test_run_in_refuses_unsafe_batch_args_without_running_anything(tmp_path, monkeypatch):
+    _, work = make_pair(tmp_path)
+    marker = tmp_path / "ran"
+    _tool(tmp_path / "bin", "tool.cmd", f"touch {marker}")
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    repo = Repo("o/work", work)
+    code, out = gitops.run_in(repo, ["tool.cmd", "a&echo pwned"])
+    assert code == 126 and "cmd.exe would interpret" in out
+    assert not marker.exists()
+    code, _ = gitops.run_in(repo, ["tool.cmd", "fine"])
+    assert code == 0 and marker.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs cmd.exe")
+def test_windows_cmd_tool_runs_and_injection_is_blocked(tmp_path, monkeypatch):
+    _, work = make_pair(tmp_path)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    marker = tmp_path / "pwned.txt"
+    (bin_dir / "mytool.cmd").write_text("@echo off\r\necho ARG=%~1\r\n")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    repo = Repo("o/work", work)
+    code, out = gitops.run_in(repo, ["mytool", "hello world"])
+    assert code == 0 and "ARG=hello world" in out
+    code, out = gitops.run_in(repo, ["mytool", f"x&echo y>{marker}"])
+    assert code == 126 and not marker.exists()
