@@ -223,9 +223,11 @@ def test_resolve_command_finds_on_path_and_skips_non_absolute_entries(tmp_path, 
     monkeypatch.chdir(tmp_path)
     _tool(tmp_path, "cwdtool")  # present in the current directory, but not on PATH
     search = os.pathsep.join(["", ".", "relative/dir", str(tmp_path / "bin")])
-    assert gitops.resolve_command("mytool", search) == str(real)
-    assert gitops.resolve_command("cwdtool", search) is None  # "." and "" are never searched
-    assert gitops.resolve_command("missing", search) is None
+    # pathext="" -> exact names, so the same assertions hold on Windows (where "mytool" alone
+    # would otherwise need an extension from PATHEXT)
+    assert gitops.resolve_command("mytool", search, pathext="") == str(real)
+    assert gitops.resolve_command("cwdtool", search, pathext="") is None  # "." and "" are never searched
+    assert gitops.resolve_command("missing", search, pathext="") is None
 
 
 # lower-case so the test also works on case-sensitive file systems (Windows ignores case)
