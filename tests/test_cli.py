@@ -5,7 +5,7 @@ from ws import cli, dash, gitops, shell
 
 def write_cfg(tmp_path, body=""):
     f = tmp_path / "repos.toml"
-    f.write_text(f'root = "{tmp_path / "ws"}"\n[[repo]]\nname = "o/a"\ntags = ["x"]\n[[repo]]\nname = "o/b"\n{body}')
+    f.write_text(f'root = "{(tmp_path / "ws").as_posix()}"\n[[repo]]\nname = "o/a"\ntags = ["x"]\n[[repo]]\nname = "o/b"\n{body}')
     return str(f)
 
 
