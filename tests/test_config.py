@@ -1,9 +1,7 @@
-import os
 import pytest
-from pathlib import Path
 
 from ws import config
-from ws.config import ConfigError
+from ws.config import ConfigError, tomllib
 
 
 def test_parse_defaults_and_paths(tmp_path):
@@ -50,10 +48,11 @@ def test_render_escapes_root_for_toml(tmp_path, root):
     # Windows paths contain backslashes, which are escape characters in TOML
     # basic strings; an unescaped one makes every later `ws` command fail to load.
     text = config.render(root, [("o/a", [])])
+    assert tomllib.loads(text)["root"] == root  # the string survives TOML unchanged
     f = tmp_path / "repos.toml"
     f.write_text(text, encoding="utf-8")
-    cfg = config.load(f)
-    assert cfg.root == Path(os.path.expanduser(root))
+    cfg = config.load(f)  # and the file is loadable on every platform
+    assert [r.name for r in cfg.repos] == ["o/a"]
 
 
 def test_missing_file(tmp_path):
