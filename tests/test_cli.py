@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from ws import cli, dash, gitops, shell
@@ -107,3 +109,42 @@ def test_status_fetch_flag(tmp_path, monkeypatch, capsys):
     fetched.clear()
     cli.main(["status", "-c", cfg])
     assert fetched == [] and "ws status --fetch" in capsys.readouterr().out
+
+
+def test_status_reports_fetch_failure_even_for_dirty_tree(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(gitops, "fetch", lambda repo: "remote unavailable" if repo.name == "o/a" else "")
+    monkeypatch.setattr(
+        gitops,
+        "state",
+        lambda repo: gitops.RepoState(repo, True, "main", 2, 0, 3, True)
+        if repo.name == "o/a" else gitops.RepoState(repo, True, "main", has_upstream=True),
+    )
+    cfg = write_cfg(tmp_path)
+    assert cli.main(["status", "-c", cfg, "--fetch"]) == 1
+    output = capsys.readouterr().out
+    assert "↑0 ↓3 (cached)" in output
+    assert "2 changed; fetch failed: remote unavailable" in output
+    assert "upstream unavailable" in output
+
+    assert cli.main(["status", "-c", cfg, "--fetch", "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["fetch_requested"] is True
+    first, second = report["repositories"]
+    assert first["repo"] == "o/a" and first["dirty"] == 2 and first["behind"] == 3
+    assert first["fetch_error"] == "remote unavailable"
+    assert second["has_upstream"] and second["ahead"] is None and second["behind"] is None
+
+
+def test_status_json_keeps_rows_for_errors_and_uncloned_checkouts(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        gitops,
+        "state",
+        lambda repo: gitops.RepoState(repo, True, error="origin mismatch")
+        if repo.name == "o/a" else gitops.RepoState(repo, False),
+    )
+    assert cli.main(["status", "-c", write_cfg(tmp_path), "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["fetch_requested"] is False
+    wrong, missing = report["repositories"]
+    assert wrong["cloned"] and wrong["error"] == "origin mismatch" and wrong["dirty"] is None
+    assert not missing["cloned"] and missing["error"] is None and missing["branch"] is None

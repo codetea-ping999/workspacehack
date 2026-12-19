@@ -34,6 +34,12 @@ def test_parse_status():
     assert gitops.parse_status(out) == ("main", 2, 2, 3, True)
 
 
+def test_parse_status_preserves_unknown_ahead_and_behind():
+    prefix = "# branch.head main\n# branch.upstream origin/main\n"
+    assert gitops.parse_status(prefix) == ("main", 0, None, None, True)
+    assert gitops.parse_status(prefix + "# branch.ab +? -?\n") == ("main", 0, None, None, True)
+
+
 def test_state_clean_dirty_and_uncloned(tmp_path):
     _, work = make_pair(tmp_path)
     repo = Repo("o/work", work)
@@ -114,3 +120,11 @@ def test_fetch_updates_behind(tmp_path):
     assert gitops.state(repo).behind == 0
     assert gitops.fetch(repo) == ""
     assert gitops.state(repo).behind == 1
+
+
+def test_state_distinguishes_a_deleted_upstream_from_zero_divergence(tmp_path):
+    _, work = make_pair(tmp_path)
+    git(work, "update-ref", "-d", "refs/remotes/origin/main")
+    state = gitops.state(Repo("o/work", work))
+    assert state.cloned and state.has_upstream and not state.error
+    assert state.ahead is None and state.behind is None
