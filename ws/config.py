@@ -121,9 +121,15 @@ def load(path: str | os.PathLike = DEFAULT_CONFIG) -> Config:
     return parse(raw, base=p.resolve().parent)
 
 
-def _q(value: str) -> str:
-    """Quote a value as a TOML basic string (escapes backslashes, e.g. Windows paths)."""
-    return json.dumps(str(value), ensure_ascii=False)  # JSON string escapes are valid TOML
+def _toml_str(value: str) -> str:
+    """Quote a value as a TOML basic string.
+
+    JSON and TOML basic strings share the same escape rules for the characters
+    that matter here (backslash, double quote, control characters), so a Windows
+    path such as ``C:\\ws`` or ``~\\workspace`` round-trips instead of producing
+    an "Unescaped '\\'" error on the next load.
+    """
+    return json.dumps(value, ensure_ascii=False)
 
 
 def render(root: str, repos: list[tuple[str, list[str]]]) -> str:
@@ -131,13 +137,13 @@ def render(root: str, repos: list[tuple[str, list[str]]]) -> str:
     lines = [
         "# repos.toml - repositories managed by workspacehack (`ws`).",
         "# Keep this file out of public repos if it lists private repositories.",
-        f"root = {_q(root)}",
+        f"root = {_toml_str(root)}",
         "",
     ]
     for name, tags in repos:
         lines.append("[[repo]]")
-        lines.append(f"name = {_q(name)}")
+        lines.append(f"name = {_toml_str(name)}")
         if tags:
-            lines.append("tags = [" + ", ".join(_q(t) for t in tags) + "]")
+            lines.append("tags = [" + ", ".join(_toml_str(t) for t in tags) + "]")
         lines.append("")
     return "\n".join(lines)

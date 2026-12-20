@@ -5,7 +5,6 @@ from ws import cli, dash, gitops, shell
 
 def write_cfg(tmp_path, body=""):
     f = tmp_path / "repos.toml"
-    # as_posix(): a raw Windows path would put unescaped backslashes into a TOML string
     f.write_text(
         f'root = "{(tmp_path / "ws").as_posix()}"\n[[repo]]\nname = "o/a"\ntags = ["x"]\n[[repo]]\nname = "o/b"\n{body}',
         encoding="utf-8",
