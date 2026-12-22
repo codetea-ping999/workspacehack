@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -9,6 +10,12 @@ from typing import Callable, Sequence
 
 from . import __version__, config, dash, gitops, shell
 from .config import ConfigError, Repo
+
+
+def _stdout_utf8() -> None:
+    """Redirected/piped output defaults to the locale codec on Windows (cp932): force UTF-8."""
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
 def _pmap(fn: Callable, items: list, jobs: int) -> list:
@@ -56,6 +63,7 @@ def cmd_init(args) -> int:
     names = sorted(i["full_name"] for i in keep)
     text = config.render(args.root, [(n, []) for n in names])
     if args.output == "-":
+        _stdout_utf8()
         sys.stdout.write(text)
     else:
         p = Path(args.output)
@@ -63,7 +71,7 @@ def cmd_init(args) -> int:
         if p.exists() and not args.force:
             print(f"{p} already exists (use --force to overwrite)", file=sys.stderr)
             return 1
-        p.write_text(text)
+        p.write_text(text, encoding="utf-8")
         print(f"wrote {p} with {len(names)} repos (skipped {len(items) - len(keep)} archived/fork)")
     return 0
 
@@ -104,19 +112,49 @@ def cmd_status(args) -> int:
             if err:
                 fetch_errors[repo.name] = err
     states = _pmap(gitops.state, repos, args.jobs)
+    failed = bool(fetch_errors) or any(s.error for s in states)
+    if args.json:
+        print(json.dumps({
+            "fetch_requested": args.fetch,
+            "repositories": [
+                {
+                    "repo": s.repo.name,
+                    "cloned": s.cloned,
+                    "branch": s.branch or None,
+                    "dirty": s.dirty if s.cloned and not s.error else None,
+                    "has_upstream": s.has_upstream if s.cloned and not s.error else None,
+                    "ahead": s.ahead,
+                    "behind": s.behind,
+                    "error": s.error or None,
+                    "fetch_error": fetch_errors.get(s.repo.name),
+                }
+                for s in states
+            ],
+        }, ensure_ascii=False, indent=2))
+        return int(failed)
+
     rows = []
     for s in states:
+        fetch_error = fetch_errors.get(s.repo.name)
+        notes = [f"fetch failed: {fetch_error}"] if fetch_error else []
         if not s.cloned:
-            rows.append((s.repo.name, "-", "not cloned", "", ""))
+            rows.append((s.repo.name, "-", "not cloned", "", "; ".join(notes)))
         elif s.error:
-            rows.append((s.repo.name, "?", "error", "", s.error))
+            rows.append((s.repo.name, "?", "error", "", "; ".join([s.error, *notes])))
         else:
-            sync = f"↑{s.ahead} ↓{s.behind}" if s.has_upstream else "no upstream"
-            rows.append((s.repo.name, s.branch, "dirty" if s.dirty else "clean", sync, f"{s.dirty} changed" if s.dirty else fetch_errors.get(s.repo.name, "")))
+            if s.ahead is not None and s.behind is not None:
+                sync = f"↑{s.ahead} ↓{s.behind}"
+                if fetch_error:
+                    sync += " (cached)"
+            else:
+                sync = "upstream unavailable" if s.has_upstream else "no upstream"
+            if s.dirty:
+                notes.insert(0, f"{s.dirty} changed")
+            rows.append((s.repo.name, s.branch, "dirty" if s.dirty else "clean", sync, "; ".join(notes)))
     print(_table(rows, ["repo", "branch", "tree", "sync", "note"]))
     if not args.fetch:
         print("\nahead/behind uses the last fetch; run `ws status --fetch` for current numbers.")
-    return 0
+    return int(failed)
 
 
 def cmd_run(args) -> int:
@@ -144,11 +182,11 @@ def cmd_dash(args) -> int:
     text = dash.render(reports, show_issues=args.issues, hide_private_titles=args.hide_private_titles,
                        anonymize_private=args.anonymize_private)
     if args.output == "-":
+        _stdout_utf8()
         sys.stdout.write(text)
     else:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        with open(args.output, "w") as f:
-            f.write(text)
+        Path(args.output).write_text(text, encoding="utf-8")
         print(f"wrote {args.output}")
     return 0
 
@@ -182,6 +220,7 @@ def build_parser() -> argparse.ArgumentParser:
         s = sub.add_parser(name, parents=[common], help=help_)
         if name == "status":
             s.add_argument("--fetch", action="store_true", help="git fetch each repo first")
+            s.add_argument("--json", action="store_true", help="emit machine-readable status")
         s.set_defaults(fn=fn)
 
     s = sub.add_parser("run", parents=[common], help="run a command in every cloned repo")
@@ -202,6 +241,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Output of other tools (git log, ...) may contain characters the console codec lacks;
+    # never crash while printing.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)
