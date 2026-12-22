@@ -20,6 +20,10 @@ ws status
 ws dash -o reports/dashboard.md
 ```
 
+### Windows
+
+Works in PowerShell, `cmd.exe` and Git Bash (Python 3.10+, Git for Windows, `gh`). Run without installing via `.\ws.cmd status` (uses `py -3`), or `pip install -e .` for a `ws.exe`. Output and files are always UTF-8. `ws run` resolves tools through `PATH`/`PATHEXT`, so `.cmd` tools such as `npm` work; `cmd.exe` built-ins need `ws run -- cmd /c echo hello`.
+
 ## Commands
 
 All commands except `init` accept `-c repos.toml`, `-t TAG`, `-r REPO` (repeatable) and `-j JOBS`.
@@ -56,6 +60,10 @@ All commands except `init` accept `-c repos.toml`, `-t TAG`, `-r REPO` (repeatab
 `repos.toml` and `reports/` are git-ignored because they can contain private repository names and issue titles.
 
 For output you intend to share, use `ws dash --anonymize-private`: private repos are collapsed into one aggregate row (no names, links, titles or per-repo counts; they still count toward the totals). `--hide-private-titles` is the weaker option: it hides only titles and still shows private repo names, links and counts.
+
+## Real-machine verification
+
+`python scripts/verify_real_machine.py --owner <your-login>` exercises `ws` against your real account and a throw-away sandbox (Windows, macOS or Linux) and prints PASS / FAIL / SKIP / HUMAN per check; it exits 1 on any FAIL. It only reads from your repositories. See Issue #5 for the per-OS procedure and pass criteria.
 
 ## Development
 

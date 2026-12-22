@@ -11,6 +11,12 @@ from . import __version__, config, dash, gitops, shell
 from .config import ConfigError, Repo
 
 
+def _stdout_utf8() -> None:
+    """Redirected/piped output defaults to the locale codec on Windows (cp932): force UTF-8."""
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
 def _pmap(fn: Callable, items: list, jobs: int) -> list:
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
         return list(ex.map(fn, items))
@@ -56,6 +62,7 @@ def cmd_init(args) -> int:
     names = sorted(i["full_name"] for i in keep)
     text = config.render(args.root, [(n, []) for n in names])
     if args.output == "-":
+        _stdout_utf8()
         sys.stdout.write(text)
     else:
         p = Path(args.output)
@@ -63,7 +70,7 @@ def cmd_init(args) -> int:
         if p.exists() and not args.force:
             print(f"{p} already exists (use --force to overwrite)", file=sys.stderr)
             return 1
-        p.write_text(text)
+        p.write_text(text, encoding="utf-8")
         print(f"wrote {p} with {len(names)} repos (skipped {len(items) - len(keep)} archived/fork)")
     return 0
 
@@ -144,11 +151,11 @@ def cmd_dash(args) -> int:
     text = dash.render(reports, show_issues=args.issues, hide_private_titles=args.hide_private_titles,
                        anonymize_private=args.anonymize_private)
     if args.output == "-":
+        _stdout_utf8()
         sys.stdout.write(text)
     else:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        with open(args.output, "w") as f:
-            f.write(text)
+        Path(args.output).write_text(text, encoding="utf-8")
         print(f"wrote {args.output}")
     return 0
 
@@ -202,6 +209,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Output of other tools (git log, ...) may contain characters the console codec lacks;
+    # never crash while printing.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)

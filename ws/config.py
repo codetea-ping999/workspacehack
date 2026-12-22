@@ -113,8 +113,12 @@ def load(path: str | os.PathLike = DEFAULT_CONFIG) -> Config:
         )
     if tomllib is None:
         raise ConfigError("Python 3.11+ is required to read TOML (or `pip install tomli`).")
-    with p.open("rb") as f:
-        return parse(tomllib.load(f), base=p.resolve().parent)
+    try:
+        with p.open("rb") as f:  # binary: tomllib always decodes TOML as UTF-8
+            raw = tomllib.load(f)
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{p}: invalid TOML: {e}") from e
+    return parse(raw, base=p.resolve().parent)
 
 
 def _toml_str(value: str) -> str:
