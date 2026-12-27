@@ -1,0 +1,8 @@
+# Fictional names for offline list/status only.
+root = "../reports/demo"
+[[repo]]
+name = "demo-lab/orbit"
+[[repo]]
+name = "demo-lab/reef"
+[[repo]]
+name = "demo-lab/pine"

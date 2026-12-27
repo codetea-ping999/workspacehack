@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="340" viewBox="0 0 960 340">
+<rect width="960" height="340" rx="20" fill="#fff9ed"/>
+<g font-family="Arial,sans-serif">
+<text x="34" y="49" font-size="30" font-weight="600" fill="#192f30">Repository dashboard</text>
+<text x="691" y="46" font-size="16" font-weight="600" fill="#00695c">FICTIONAL WORKSPACE</text>
+<text x="36" y="99" font-size="17" font-weight="600" fill="#50635d">REPOSITORY</text>
+<text x="355" y="99" font-size="17" font-weight="600" fill="#50635d">ISSUES</text>
+<text x="470" y="99" font-size="17" font-weight="600" fill="#50635d">PRs</text>
+<text x="555" y="99" font-size="17" font-weight="600" fill="#50635d">MAIN CI</text>
+<text x="710" y="99" font-size="17" font-weight="600" fill="#50635d">LOCAL PULL</text>
+<path d="M36 118 H924" fill="none" stroke="#d4d6c8" stroke-width="1" stroke-linecap="round"/>
+<text x="36" y="152" font-size="22" font-weight="600" fill="#192f30">demo-lab/orbit</text>
+<text x="377" y="152" font-size="20" font-weight="600" fill="#192f30">4</text>
+<text x="480" y="152" font-size="20" font-weight="600" fill="#192f30">2</text>
+<text x="555" y="152" font-size="21" font-weight="600" fill="#00695c">Pass</text>
+<text x="710" y="152" font-size="20" font-weight="400" fill="#192f30">No upstream</text>
+<path d="M36 173 H924" fill="none" stroke="#d4d6c8" stroke-width="1" stroke-linecap="round"/>
+<text x="36" y="207" font-size="22" font-weight="600" fill="#192f30">demo-lab/reef</text>
+<text x="377" y="207" font-size="20" font-weight="600" fill="#192f30">2</text>
+<text x="480" y="207" font-size="20" font-weight="600" fill="#192f30">1</text>
+<text x="555" y="207" font-size="21" font-weight="600" fill="#ad3718">Fail</text>
+<text x="710" y="207" font-size="20" font-weight="400" fill="#192f30">Dirty · skip</text>
+<path d="M36 228 H924" fill="none" stroke="#d4d6c8" stroke-width="1" stroke-linecap="round"/>
+<text x="36" y="262" font-size="22" font-weight="600" fill="#192f30">demo-lab/pine</text>
+<text x="377" y="262" font-size="20" font-weight="600" fill="#192f30">0</text>
+<text x="480" y="262" font-size="20" font-weight="600" fill="#192f30">1</text>
+<text x="555" y="262" font-size="21" font-weight="600" fill="#00695c">Pass</text>
+<text x="710" y="262" font-size="20" font-weight="400" fill="#192f30">Wrong origin · error</text>
+<path d="M36 283 H924" fill="none" stroke="#d4d6c8" stroke-width="1" stroke-linecap="round"/>
+<text x="36" y="319" font-size="19" font-weight="600" fill="#00695c">3 repositories    /    6 open issues    /    4 open PRs</text>
+<text x="710" y="319" font-size="18" font-weight="600" fill="#50635d">ws dash  +  ws pull</text></g></svg>

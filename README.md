@@ -1,23 +1,48 @@
 # workspacehack
 
-Manage many GitHub repositories from one place.
+[日本語](README.ja.md)
+
+See which pull requests need attention, then check which local branches can safely fast-forward.
+
+![Fictional dashboard with six issues and four PRs. Pull skips a missing upstream and a dirty tree, and flags a wrong origin.](docs/dashboard.svg)
+
+The illustration combines two separate commands. `ws dash` reads GitHub. `ws pull` checks local Git state independently of CI.
 
 - **`ws dash`** – one Markdown page with open issues, PRs and CI status for every repo.
 - **`ws clone / pull / status / run`** – clone everything, fast-forward every clean repo, see which repos are dirty or behind, and run a command in all of them.
 - **`ws init`** – generate the repo list from your GitHub account.
 
-Python 3.10+ and the [GitHub CLI](https://cli.github.com/) (`gh auth login`). No other dependencies.
-
 ## Quick start
+
+Use Git and Python 3.11+ for this offline preview (Bash). After cloning, neither command needs GitHub credentials.
 
 ```sh
 git clone https://github.com/codetea-ping999/workspacehack && cd workspacehack
-pip install -e .            # or use ./ws.sh without installing
+./ws.sh list -c docs/demo.toml
+./ws.sh status -c docs/demo.toml
+```
 
-ws init --owner <your-github-login>   # writes repos.toml (skips forks and archived repos)
-ws clone                              # into ~/workspace/<owner>/<repo> (change `root` in repos.toml)
-ws status
-ws dash -o reports/dashboard.md
+Expect three fictional entries marked `not cloned` on a fresh checkout. Use this file only for offline inspection. Python 3.10 needs `tomli`, included when installing the package.
+
+### Build your dashboard
+
+In an activated virtual environment, install the CLI and sign in with [GitHub CLI](https://cli.github.com/). Review the generated list and remove unwanted entries before running bulk commands. A dashboard needs no local clones.
+
+```sh
+python3 -m pip install -e .
+gh auth login
+ws init                     # defaults to your account, skips forks and archived repos
+ws list
+# Review repos.toml before continuing
+ws dash --anonymize-private -o reports/dashboard.md
+```
+
+Open the Markdown preview locally. For local work, check the root (default `~/workspace`) and paths first. Replace `OWNER/REPO` with one reviewed entry.
+
+```sh
+ws clone -r OWNER/REPO
+ws status --fetch -r OWNER/REPO
+ws pull -r OWNER/REPO
 ```
 
 ### Windows
@@ -58,6 +83,8 @@ checkout failures and `fetch_error` to detect cached counts after a failed refre
 - Before `status`, `pull`, `run` or `clone` touches an existing checkout, its `origin` must be the configured repository. Otherwise the repo is reported as an error and **not** operated on (`ws run` exits 126 for it).
 - `ws clone` refuses a non-empty directory that is not a git checkout.
 - `ws pull` is `--ff-only` and skips dirty trees.
+
+A missing upstream or uncommitted changes cause a skip. A mismatched origin or failed fast-forward causes an error (exit 1). Inspect `git remote -v` and `git branch -vv` locally before retrying. The origin check does not guarantee that the branch tracks origin.
 
 ## Daily dashboard in GitHub Actions
 
